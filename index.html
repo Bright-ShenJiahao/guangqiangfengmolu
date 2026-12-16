@@ -94,6 +94,7 @@ function newGame(){
 newGame();
 
 function startLevel(i){
+  if(i===2){location.href="boss.html";return}
   if(i===2)lgReset();
   if(i===1){S.camZ=0;S.v=0;S.walkPh=0;S.routeFrom=0;S.routeTo=16;S.routeTime=3200;buildField()}
   S.lvl=i;S.wave=-1;S.mode='travel';S.travel=i===1?3200:1800;S.msg=LEVELS[i].name;S.msgT=2200;
@@ -1028,7 +1029,8 @@ function lgFront(){
  ctx.textAlign='center';ctx.font='16px '+FONT;ctx.fillStyle='#f0d9dc';ctx.fillText('鼠标移至左右边缘闪避 · 举锤时射击锤头 · 亮鼓可击破',480,590);
 }
 
-if(new URLSearchParams(location.search).get('stage')==='boss')startLevel(2);
+if(new URLSearchParams(location.search).get('stage')==='boss')location.replace('boss.html');
+if(new URLSearchParams(location.search).get('stage')==='4')startLevel(3);
 if(new URLSearchParams(location.search).get('stage')==='2')startLevel(1);
 requestAnimationFrame(loop);
 </script>

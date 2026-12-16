@@ -38,3 +38,9 @@ python3 -m http.server 8000
 | `index.html` | 游戏全部代码（HTML + Canvas + JavaScript，单文件） |
 | `river.jpg` | 第一关背景：风雨夜的江边渡口 |
 | `jiaolong.png` | 第一关 Boss：蛟龙（透明底） |
+
+## 雷公重构版
+
+访问 `boss.html` 或 `index.html?stage=boss`。采用 Three.js 高位斜俯视地面与手绘角色，WASD 自由移动，鼠标瞄准、左键射击，右键或空格补符，Shift 闪避。角色与雷公使用生成的国风素材。胜利后可进入妖王山。
+
+Three.js 随仓库本地提供，许可证位于 `lib/three-LICENSE.txt`。此版本已完成自由移动和跟随镜头，角色目前使用单方向立绘，积水使用高光水面，完整多方向动画和实时倒影仍需补充。
