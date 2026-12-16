@@ -92,6 +92,7 @@ function newGame(){
 newGame();
 
 function startLevel(i){
+  if(i===1){S.camZ=0;S.v=0;S.walkPh=0;S.routeFrom=0;S.routeTo=16;S.routeTime=3200;buildField()}
   S.lvl=i;S.wave=-1;S.mode='travel';S.travel=i===1?3200:1800;S.msg=LEVELS[i].name;S.msgT=2200;
 }
 function startWave(){
@@ -273,7 +274,7 @@ function update(dt){
     const alive=S.ents.some(e=>!e.dead&&e.k!=='civ'&&e.k!=='item');
     if(!alive&&S.pending.length===0){
       S.ents=S.ents.filter(e=>!e.dead&&(e.k==='civ'||e.k==='item')?false:true);
-      S.ents=[];S.mode='travel';S.travel=S.lvl===1?2800:1300;
+      S.ents=[];S.mode='travel';S.travel=S.lvl===1?3800:1300;if(S.lvl===1){S.routeFrom=S.camZ;S.routeTo=[16,33,52,72,91][S.wave+1]||99;S.routeTime=S.travel;S.msg=['田间窄道','桥头有异响','过桥 · 转向村口','村口灯影'][S.wave]||'继续前行';S.msgT=1800}
     }
   }
   S.fx=S.fx.filter(f=>{f.life-=dt;if(f.vx!==undefined){f.x+=f.vx;f.y+=f.vy;f.vy+=0.3}return f.life>0});
@@ -448,6 +449,49 @@ if(document.fonts&&document.fonts.load){document.fonts.load('40px "Ma Shan Zheng
 // ---------- stage 2: pseudo-3D field road (camera walks forward) ----------
 const FV={F:420,HZ:H*0.4,camH:1.7};
 const FO=[];const FS={};
+const FIELD={};
+function loadFieldArt(){
+  const sky=new Image();sky.src='assets/field-sky.png';sky.onload=()=>FIELD.sky=sky;
+  const props=new Image();props.src='assets/field-props.png';props.onload=()=>{
+    const names=['willow','deadtree','hut','stack','scare','post','reeds','lantern'];
+    names.forEach((name,i)=>{const w=props.width/4,h=props.height/2;
+      let tile=mk(Math.ceil(w),Math.ceil(h),g=>g.drawImage(props,(i%4)*w,Math.floor(i/4)*h,w,h,0,0,w,h));
+      const g=tile.getContext('2d'),d=g.getImageData(0,0,tile.width,tile.height).data;
+      let x0=tile.width,y0=tile.height,x1=0,y1=0;
+      for(let y=0;y<tile.height;y++)for(let x=0;x<tile.width;x++)if(d[(y*tile.width+x)*4+3]>40){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+      if(x1>x0)tile=mk(x1-x0+1,y1-y0+1,g=>g.drawImage(tile,x0,y0,x1-x0+1,y1-y0+1,0,0,x1-x0+1,y1-y0+1));
+      FIELD[name]=tile;
+    });
+  };
+  const ground=new Image();ground.src='assets/field-ground.png';ground.onload=()=>{
+    ['road','rice','wood','water'].forEach((k,i)=>{FIELD[k]=mk(256,256,g=>g.drawImage(ground,(i%2)*ground.width/2,Math.floor(i/2)*ground.height/2,ground.width/2,ground.height/2,0,0,256,256))});
+  };
+}
+loadFieldArt();
+function textureTri(img,a,b,c,uv){
+  ctx.save();ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.closePath();ctx.clip();
+  const [u,v,w]=uv,D=(v.x-u.x)*(w.y-u.y)-(w.x-u.x)*(v.y-u.y);
+  const A=((b.x-a.x)*(w.y-u.y)-(c.x-a.x)*(v.y-u.y))/D;
+  const B=((b.y-a.y)*(w.y-u.y)-(c.y-a.y)*(v.y-u.y))/D;
+  const C=((c.x-a.x)*(v.x-u.x)-(b.x-a.x)*(w.x-u.x))/D;
+  const E=((c.y-a.y)*(v.x-u.x)-(b.y-a.y)*(w.x-u.x))/D;
+  ctx.transform(A,B,C,E,a.x-A*u.x-C*u.y,a.y-B*u.x-E*u.y);ctx.drawImage(img,0,0);ctx.restore();
+}
+function groundQuad(k,x0,x1,z0,z1){
+  const img=FIELD[k];if(!img)return;
+  const cz=S.camZ||0;if(z0<=cz+.35)return;
+  const a=fproj(x0,0,z0-cz),b=fproj(x1,0,z0-cz),c=fproj(x1,0,z1-cz),d=fproj(x0,0,z1-cz);
+  textureTri(img,a,b,c,[{x:0,y:256},{x:256,y:256},{x:256,y:0}]);
+  textureTri(img,a,c,d,[{x:0,y:256},{x:256,y:0},{x:0,y:0}]);
+}
+function fieldGroundArt(){
+  if(!FIELD.road)return;
+  const cz=S.camZ||0;
+  for(let i=55;i>=0;i--){const z0=cz+.4+i*1.5,z1=z0+1.52,bridge=z0>35&&z0<61;
+    for(let x=-19;x<19;x+=3)groundQuad(bridge?'water':'rice',x,x+3.02,z0,z1);
+    groundQuad(bridge?'wood':'road',-1.6,1.6,z0,z1);
+  }
+}
 function buildField(){
   const R=rnd(4242);
   // sprites (drawn upright, bottom-center origin, sized in px; world size given separately)
@@ -491,11 +535,33 @@ function buildField(){
     if(r<0.82)return{k:R()<0.5?'willow':'deadtree',x:(R()<0.5?-1:1)*(5+R()*9),z};
     if(r<0.92)return{k:'hut',x:(R()<0.5?-1:1)*(8+R()*10),z};
     return{k:'lantern',x:(R()<0.5?-1:1)*1.9,z}};
-  FO.length=0;for(let z=3;z<70;z+=1.6){const o=pick(z);o.h=H_[o.k];FO.push(o)}
+  FO.length=0;for(let z=3;z<150;z+=1.6){const o=pick(z);o.h=H_[o.k];FO.push(o)}
+  for(let z=36;z<=60;z+=2){for(const side of[-1,1])FO.push({k:'post',x:side*1.5,z,h:1.15})}
+  for(const side of[-1,1]){FO.push({k:'hut',x:side*4,z:101,h:4.5});FO.push({k:'lantern',x:side*1.9,z:94,h:2.5});FO.push({k:'willow',x:side*5,z:89,h:6})}
+  for(let z=4;z<130;z+=2.8)for(const side of[-1,1])for(const x of[2.5,4.1,6.5,10])FO.push({k:'reeds',x:side*x,z:z+(x%2),h:.7});
   FO.pick=(z)=>{const o=pick(z);o.h=H_[o.k];return o};
 }
 buildField();
-function fproj(x,y,dz){const sc=FV.F/dz;return{x:W/2+(x-(S.fcx||0))*sc,y:FV.HZ+(FV.camH+(S.bob||0)-y)*sc,sc}}
+function routeX(z){return 2.8*Math.sin(z/24)-1.3*Math.sin(z/11)}
+function routeY(z){return z>35&&z<61?Math.sin((z-35)/26*Math.PI)*0.65:0}
+function fproj(x,y,dz){
+  const cz=S.camZ||0,sc=FV.F/dz;
+  const look=(routeX(cz+10)-routeX(cz))/10;
+  return{x:W/2+(x+routeX(cz+dz)-routeX(cz)-look*dz-(S.fcx||0))*sc,
+    y:FV.HZ+(FV.camH+routeY(cz)+(S.bob||0)-y-routeY(cz+dz))*sc,sc};
+}
+function fieldRoad(){
+  const cz=S.camZ||0;
+  for(let dz=140;dz>0.8;dz-=0.6){
+    const z=cz+dz,bridge=z>35&&z<61,w=bridge?1.5:1.6;
+    const a=fproj(-w,0,dz),b=fproj(w,0,dz),c=fproj(w,0,Math.max(.3,dz-.6)),d=fproj(-w,0,Math.max(.3,dz-.6));
+    ctx.fillStyle=bridge?(Math.floor(z*3)%2?'#635357':'#81716b'):'#79595a';
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#292536';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(d.x,d.y);ctx.moveTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.stroke();
+    if(bridge){for(const side of[-1,1]){const lo=fproj(side*1.5,.9,dz),hi=fproj(side*1.5,.9,Math.max(.3,dz-.6));ctx.strokeStyle='#b29b81';ctx.lineWidth=Math.max(1,a.sc*.045);ctx.beginPath();ctx.moveTo(lo.x,lo.y);ctx.lineTo(hi.x,hi.y);ctx.stroke()}}
+  }
+}
+
 function fieldBack(){
   const t=S.t,cz=S.camZ||0;
   // sky + clouds
@@ -510,8 +576,9 @@ function fieldBack(){
   ctx.fillStyle='#1e1622';for(const[x,w,h]of[[380,30,14],[410,22,18],[440,36,12],[520,26,16],[548,30,12]]){ctx.beginPath();ctx.moveTo(x-w/2,FV.HZ);ctx.lineTo(x-w/2,FV.HZ-h*0.6);ctx.lineTo(x,FV.HZ-h);ctx.lineTo(x+w/2,FV.HZ-h*0.6);ctx.lineTo(x+w/2,FV.HZ);ctx.fill()}
   ctx.fillStyle='#ffb04a';for(const x of[404,446,540])ctx.fillRect(x,FV.HZ-6,3,3);
   ctx.restore();
+  if(FIELD.sky)ctx.drawImage(FIELD.sky,-25-(S.cx||0)*5,-6,W+50,FV.HZ+24);
   // fields
-  const gr=ctx.createLinearGradient(0,FV.HZ,0,H);gr.addColorStop(0,'#4a5a34');gr.addColorStop(1,'#7a8a3a');
+  const gr=ctx.createLinearGradient(0,FV.HZ,0,H);gr.addColorStop(0,'#353b50');gr.addColorStop(1,'#555d60');
   ctx.fillStyle=gr;ctx.fillRect(0,FV.HZ,W,H-FV.HZ);
   // converging furrows
   ctx.strokeStyle='rgba(30,40,16,.45)';ctx.lineWidth=2;
@@ -519,15 +586,13 @@ function fieldBack(){
   // paddy dikes moving toward camera
   ctx.strokeStyle='rgba(26,18,16,.55)';
   for(let i=0;i<30;i++){const z=Math.ceil(cz/4)*4+i*4,dz=z-cz;if(dz<1)continue;const a=fproj(-60,0,dz),b=fproj(60,0,dz);ctx.lineWidth=Math.min(6,0.6+8/dz);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
-  // dirt road
-  const n1=fproj(-1.6,0,1),n2=fproj(1.6,0,1),f1=fproj(-1.6,0,200),f2=fproj(1.6,0,200);
-  ctx.fillStyle='#a8683a';ctx.beginPath();ctx.moveTo(n1.x,n1.y);ctx.lineTo(f1.x,f1.y);ctx.lineTo(f2.x,f2.y);ctx.lineTo(n2.x,n2.y);ctx.fill();
-  ctx.strokeStyle=INK;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(n1.x,n1.y);ctx.lineTo(f1.x,f1.y);ctx.moveTo(n2.x,n2.y);ctx.lineTo(f2.x,f2.y);ctx.stroke();
+  fieldRoad();
   // ruts + stones on the road streaming past
   ctx.strokeStyle='rgba(60,30,14,.5)';
   for(const rx of[-0.7,0.7]){const a=fproj(rx,0,1),b=fproj(rx,0,200);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
   ctx.fillStyle='rgba(40,20,10,.55)';
   for(let i=0;i<40;i++){const z=Math.ceil(cz/1.3)*1.3+i*1.3,dz=z-cz;if(dz<1)continue;const k=(Math.floor(z/1.3)*7919)%100/100;const p=fproj(-1.2+k*2.4,0,dz);ctx.beginPath();ctx.ellipse(p.x,p.y,Math.max(1,4*p.sc/60),Math.max(.5,1.6*p.sc/60),0,0,7);ctx.fill()}
+  fieldGroundArt();
   // haze at horizon
   const hz=ctx.createLinearGradient(0,FV.HZ-10,0,FV.HZ+60);hz.addColorStop(0,'rgba(90,80,120,.6)');hz.addColorStop(1,'rgba(90,80,120,0)');ctx.fillStyle=hz;ctx.fillRect(0,FV.HZ-10,W,70);
   drawFO(6,999);
@@ -536,9 +601,9 @@ function drawFO(minDz,maxDz){
   const cz=S.camZ||0;
   const list=FO.map(o=>({o,dz:o.z-cz})).filter(a=>a.dz>=minDz&&a.dz<maxDz).sort((a,b)=>b.dz-a.dz);
   for(const{o,dz}of list){
-    const p=fproj(o.x,0,dz),img=FS[o.k];const hpx=o.h*p.sc;if(hpx<3)continue;
+    const p=fproj(o.x,0,dz),img=FIELD[o.k]||FS[o.k];const hpx=o.h*p.sc;if(hpx<3)continue;
     const wpx=hpx*img.width/img.height;
-    ctx.globalAlpha=Math.min(1,(70-dz)/20);
+    ctx.globalAlpha=Math.max(0,Math.min(1,(85-dz)/30));
     // ground shadow
     ctx.fillStyle='rgba(20,10,6,.3)';ctx.beginPath();ctx.ellipse(p.x,p.y,wpx*0.35,wpx*0.06,0,0,7);ctx.fill();
     ctx.drawImage(img,p.x-wpx/2,p.y-hpx,wpx,hpx);
@@ -561,11 +626,18 @@ function fieldUpdate(dt){
   const tgt=moving?(S.mode==='title'?0.4:1):0,prev=S.v||0;
   S.v=prev+(tgt-prev)*Math.min(1,dt/(tgt>prev?600:350));
   if(prev>0.5&&S.v<=0.5&&!moving){S.shake=Math.max(S.shake,6)} // the little "stop" jolt
-  S.camZ=(S.camZ||0)+S.v*dt*0.0065;
+  if(S.mode==='travel'){
+    const u=Math.max(0,Math.min(1,1-(S.travel-dt)/(S.routeTime||3200)));
+    const sm=u*u*u*(10+u*(-15+6*u));
+    const old=S.camZ||0;S.camZ=(S.routeFrom||0)+((S.routeTo||16)-(S.routeFrom||0))*sm;
+    S.v=Math.max(0,(S.camZ-old)/Math.max(1,dt)/.0065);
+    if(u===1&&!S.routeStopped){S.shake=Math.max(S.shake,3);S.routeStopped=true}
+    if(u<.1)S.routeStopped=false;
+  }else{S.v=0}
   S.walkPh=(S.walkPh||0)+S.v*dt*0.012;
   S.bob=Math.abs(Math.sin(S.walkPh))*0.07*S.v-0.035*S.v;
   S.fcx=(Math.sin(S.walkPh*0.5)*0.06*S.v)+(S.cx||0)*0.25;
-  for(let i=0;i<FO.length;i++)if(FO[i].z-S.camZ<0.6){const far=Math.max(...FO.map(o=>o.z));FO[i]=FO.pick(far+1.6)}
+
 }
 
 // ---- 2.5D layers for the river stage ----
@@ -786,6 +858,7 @@ function draw(){
   }
   crosshair();
 }
+if(new URLSearchParams(location.search).get('stage')==='2')startLevel(1);
 requestAnimationFrame(loop);
 </script>
 </body>
